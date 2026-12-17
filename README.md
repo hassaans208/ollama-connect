@@ -2,11 +2,41 @@
 
 ---
 
+## Architecture
+
+```mermaid
+flowchart LR
+    FE[React frontend] -->|Bearer token| API[Laravel API\nbackend/api/*]
+    API -->|auth:sanctum| Auth[Sanctum personal access tokens]
+    API --> DB[(chat_sessions / chat_messages\nscoped per user_id)]
+    API -->|POST /api/chat, stream: true| Ollama[Ollama /api/chat]
+    Ollama -->|NDJSON chunks| API
+    API -->|SSE: text/event-stream| FE
+```
+
+- **Auth:** every `backend/api/*` route except `auth/register`/`auth/login` requires a real Sanctum bearer token (`auth:sanctum`); there is no pass-through stub. `AuthController` issues/revokes tokens via `createToken()`/`currentAccessToken()->delete()`.
+- **Chat:** `POST backend/api/chat` talks to Ollama's `/api/chat` (not the old single-turn `/api/generate`), sending the full DB-backed message history for the session so conversations are genuinely multi-turn. The response is streamed back to the client as Server-Sent Events while `OllamaChatService` applies a timeout + bounded retry to the outbound Ollama request.
+- **Sessions:** `chat_sessions`/`chat_messages` are scoped to `user_id` at the query level (`$request->user()->chatSessions()->findOrFail(...)`) — one user can never read, continue, or delete another user's session.
+- **Build artifacts are no longer committed.** `frontend/dist` and `backend/public/build` are build outputs and are now git-ignored; run the build steps below locally/in CI instead of relying on a committed copy.
+
+> **Frontend follow-up needed:** `frontend/src/lib/api.ts` already sends `Authorization: Bearer <token>` (it was built ahead of this change), so auth needs no frontend work. However `sendChat()` still does a single `fetch(...).then(r => r.json())` expecting one `{reply, tokens_used}` payload — `POST backend/api/chat` now returns `text/event-stream` (SSE) instead. The frontend chat call needs to switch to consuming the stream (e.g. a `ReadableStream` reader or `EventSource`-style parsing of the `data: {...}` lines) before chat will work end-to-end again. This wasn't in scope for this pass (backend-only), but is the next concrete step.
+
 ## Project Setup
 
 - [Use Agent](agents/README.md) — Utilize Agentic LLM with Tools Capability
 - [Setup Backend](backend/README.md) — Laravel API setup instructions
 - [Setup Frontend](frontend/README.md) — React app setup instructions
+
+### Backend tests
+
+```bash
+cd backend
+composer install
+cp .env.example .env && php artisan key:generate
+DB_CONNECTION=sqlite DB_DATABASE=:memory: ./vendor/bin/pest
+```
+
+Covers: registration/login/logout token issuance and revocation, unauthenticated/invalid-token rejection, SSE chat streaming with persisted multi-turn history and token-usage logging, session authorization (one user can't touch another's session), and retrying a transient Ollama failure.
 
 ---
 

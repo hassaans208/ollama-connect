@@ -123,12 +123,11 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
-    'connect' => [
-        'baseUrl' => env('CONNECT_APP', ''),
-    ],
-
     'ollama' => [
         'baseUrl' => env('OLLAMA_BASE_URL', 'http://localhost:11434'),
+        'timeout' => env('OLLAMA_TIMEOUT', 120),
+        'retries' => env('OLLAMA_RETRIES', 2),
+        'retry_delay_ms' => env('OLLAMA_RETRY_DELAY_MS', 200),
     ],
 
 ];
